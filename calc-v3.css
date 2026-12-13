@@ -219,8 +219,8 @@ input.pipeLength {
 }
 svg.popout {
     color: var(--accent);
-    width: 16;
-    height: 16;
+    width: 16px;
+    height: 16px;
 }
 /* breakdown */
 .breakdown-open .breakdown-arrow {
@@ -422,4 +422,21 @@ div.factory-item-label {
     border-top: 3px solid var(--accent);
     padding-top: 2px;
     background-color: var(--medium);
+}
+/* mixed tier: one count per machine icon, level with the 64px icon */
+div.mixed-count {
+    height: 64px;
+    line-height: 64px;
+}
+/* no module data (Foundry): hide modules, beacons and the copy arrows */
+table.no-modules .module {
+    display: none;
+}
+/* hint under the factory table */
+p.hint {
+    font-size: small;
+    max-width: 50em;
+}
+label.setting-note {
+    font-size: small;
 }

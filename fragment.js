@@ -44,14 +44,14 @@ function formatSettings(targets) {
     if (spec.smelter.name != DEFAULT_SMELTER) {
         settings += "smelter=" + spec.smelter.name + "&"
     }
+    if (spec.caster && spec.caster.name != DEFAULT_CASTER) {
+        settings += "caster=" + spec.caster.name + "&"
+    }
+    if (spec.advancedSteel != DEFAULT_ADVANCED_STEEL) {
+        settings += "as=on&"
+    }
     if (spec.metallurgy.name != DEFAULT_METALLURGY) {
         settings += "metallurgy=" + spec.metallurgy.name + "&"
-    }
-    if (spec.mining != DEFAULT_MINING) {
-        settings += "mining=" + spec.mining + "&"
-    }
-    if (preferredFuel.name != DEFAULT_FUEL) {
-        settings += "fuel=" + preferredFuel.name + "&"
     }
     // if (oilGroup != DEFAULT_OIL) {
         // settings += "p=" + oilGroup + "&"
@@ -61,14 +61,6 @@ function formatSettings(targets) {
     // }
     if (preferredBelt != DEFAULT_BELT) {
         settings += "belt=" + preferredBelt + "&"
-    }
-    if (!minPipeLength.equal(DEFAULT_PIPE)) {
-        settings += "pipe=" + minPipeLength.toDecimal(0) + "&"
-    }
-    if (!spec.miningProd.isZero()) {
-        var hundred = RationalFromFloat(100)
-        var mprod = spec.miningProd.mul(hundred).toString()
-        settings += "mprod=" + mprod + "&"
     }
     // if (spec.defaultModule) {
         // settings += "dm=" + spec.defaultModule.shortName() + "&"
@@ -96,6 +88,9 @@ function formatSettings(targets) {
     }
     if (tooltipsEnabled != DEFAULT_TOOLTIP) {
         settings += "t=off&"
+    }
+    if (mixedTierEnabled != DEFAULT_MIXED_TIER) {
+        settings += "mt=on&"
     }
 
     settings += "items="

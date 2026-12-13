@@ -1,6 +1,8 @@
+<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Foundry Calculator</title>
     <link rel="shortcut icon" href="favicon.png" type="image/x-icon">
     <link rel="stylesheet" type="text/css" href="calc-v3.css">
@@ -75,13 +77,14 @@ limitations under the License.-->
     <table>
     <tr>
     <td id="targetparent">
-    <ul id="targets" class="targets"><li><button class="targetButton ui" title="Add new item." onclick="plusHandler()">+</a></li></ul>
+    <ul id="targets" class="targets"><li><button class="targetButton ui" title="Add new item." onclick="plusHandler()">+</button></li></ul>
     </td>
 
     <td class="changecell">
     <div class="changebox">
     Recent changes:<br>
-    2022-05-25 - Converted for Foundry
+    2026 - December 13 - Data for 0.6.0.26518, with fluids, blast furnace and new recipes<br>
+    2026 - February 4 - Changed some sprite locs and recipe selection
     </div>
     </td>
     </tr>
@@ -104,6 +107,7 @@ limitations under the License.-->
 
     <div id="totals_tab" class="tab">
         <table id="totals"></table>
+        <p class="hint">Tip: click an item's icon to leave out what it needs, for items you bring in from elsewhere. Click it again to put them back. Click the arrow at the left of a row to see where an item comes from and goes.</p>
         <span class="displaylink">[<a onclick="toggleVisible('csv_box')">CSV</a>]</span>
         <div id="csv_box" style="display: none;"><textarea id="csv" readonly></textarea></div>
     </div>
@@ -229,34 +233,19 @@ limitations under the License.-->
         <td><span id="smelter"></span></td>
         </tr>
 
+        <tr id="caster_row">
+        <td class="setting-label">Preferred caster (Tier 3 plates and rods):</td>
+        <td><span id="caster"></span></td>
+        </tr>
+
         <tr>
         <td class="setting-label">Metallurgy tier:</td>
         <td><span id="metallurgy"></span></td>
         </tr>
 
         <tr>
-        <td class="setting-label">Mining type:</td>
-        <td><span id="mining"></span></td>
-        </tr>
-
-        <tr>
-        <td class="setting-label">Preferred fuel:</td>
-        <td><span id="fuel"></span></td>
-        </tr>
-
-        <tr>
         <td class="setting-label">Preferred belt:</td>
         <td><span id="belt"></span></td>
-        </tr>
-
-        <tr>
-        <td class="setting-label">Minimum pipe length:</td>
-        <td><input id="pipe_length" class="length" type="number" value="17" min="0" onchange="changePipeLength(event)"></td>
-        </tr>
-
-        <tr>
-        <td class="setting-label">Mining productivity bonus:</td>
-        <td>+<input id="mprod" class="mprod" type="number" step="10" value="0" min="0" onchange="changeMprod()">%</td>
         </tr>
 
 
@@ -280,6 +269,17 @@ limitations under the License.-->
         <td class="setting-label"><label for="tooltip">Fancy tooltips (requires refresh):</label></td>
         <td><input type="checkbox" id="tooltip" onchange="changeTooltip(event)" checked></td>
         </tr>
+
+        <tr>
+        <td class="setting-label"><label for="advanced_steel">Advanced Steelmaking researched:</label></td>
+        <td><input type="checkbox" id="advanced_steel" onchange="changeAdvancedSteel(event)">
+        <label for="advanced_steel" class="setting-note">Steel Beams (T2): half the ore per beam. Used from Tier 2; always on at Tier 3.</label></td>
+        </tr>
+
+        <tr>
+        <td class="setting-label"><label for="mixed_tier">Mixed tier factories:</label></td>
+        <td><input type="checkbox" id="mixed_tier" onchange="changeMixedTier(event)"></td>
+        </tr>
         </table>
     </div>
 
@@ -292,27 +292,33 @@ limitations under the License.-->
         Adapted to Foundry by <a href="https://github.com/erkle64">erkle64</a>.
         <p>
         Features of this calculator include:
-        <ul><li>Proper handling of oil products. Obtaining numbers for these recipes can be tricky, as several of the items involved may be produced from multiple recipes.
-        <li>Support for modules, including beacons.
-        <li>Support for the mining productivity bonus, introduced in 0.15.
-        <li>Support for "expensive" mode.
-        <li>Arbitrary numerical precision. Calculations are performed using bigint rationals, so errors from floating-point calculations should not be an issue.
-        <li>Support for multiple simultaneous outputs.
-        <li>May display rates per second, minute, or hour.</ul>
+        <ul><li>Recipes, machines and fluids read from the game files, for each game version in the "recipe set" setting.
+        <li>Fluids such as olumite, polymer and molten metal, including byproducts like waste gas and slag.
+        <li>Metallurgy tiers, from smelting rubble to blast furnace casting.
+        <li>Mixed tier factories: whole machines, with one lower-tier machine for the remainder.
+        <li>Exact arithmetic. Calculations use big-integer fractions, so there are no rounding errors.
+        <li>Several outputs at once.
+        <li>Rates per second, minute or hour.</ul>
     </div>
     </div>
 
     <div id="faq_tab" class="tab">
     <div class="about-content">
         <h3>What does clicking on an item's icon in the "Factory" tab do?</h3>
-        It omits the dependencies of that item's recipe from the solution. The intent behind this feature is to model the case of building a factory when you are shipping in one or more ingredients from elsewhere. For example, if you are making an advanced circuit factory and want to ship in electronic circuits, and want to see the remaining copper cable requirements on their own.
+        It leaves out everything that item's recipe needs. Use it when you bring that item in from elsewhere. For example, if you build circuit boards and ship in electronic components, click Electronic Components to see the rest of the factory without its wire coil and technum rods.
         <p>
-        Clicking on the icon a second time will restore its dependencies.
+        Click the icon again to put them back.
         <p>
-        This feature is not compatible with certain items, namely those that have no dependencies, and those that don't map one-to-one with a recipe.
+        This doesn't work for items with no ingredients, or items made by more than one recipe.
 
-        <h3>How can I give the original author money?</h3>
-        <a href="https://www.patreon.com/kirkmcdonald">I'm on Patreon.</a> Thanks!
+        <h3>What doesn't the calculator model?</h3>
+        <ul><li>The blast furnace's speed, which depends on its temperature, towers and hot air. Its ore, coke and slag are counted, but no furnace count is shown.
+        <li>Water intakes. Water is shown as an input with no machine.
+        <li>Pipe throughput. Fluid rows have no pipe count.
+        <li>Drone miner rates come from the calculator's own estimates, not from the game files.</ul>
+
+        <h3>How can I support the original author?</h3>
+        Kirk McDonald, who wrote the Factorio calculator this one is based on, <a href="https://www.patreon.com/kirkmcdonald">is on Patreon</a>.
     </div>
     </div>
 
@@ -327,6 +333,6 @@ limitations under the License.-->
 
     <div id="footer"><a href="https://github.com/erkle64/Foundry-Calculator">GitHub</a> | <a href="https://github.com/KirkMcDonald/kirkmcdonald.github.io">Original GitHub</a> | <a href="https://discord.gg/yxrBKCP">Discord</a> | <a href="https://www.patreon.com/kirkmcdonald">Patreon</a></div>
 
-    <div id="display_count" style="color: var(--dark)">0</div>
+    <div id="display_count" style="display: none">0</div>
 </body>
 </html>
