@@ -23,6 +23,8 @@ function FactoryDef(name, col, row, categories, max_ingredients, speed, moduleSl
     this.moduleSlots = moduleSlots
     this.energyUsage = energyUsage
     this.fuel = fuel
+    // In-game name; getFactories sets it from the data.
+    this.displayName = name
 }
 FactoryDef.prototype = {
     constructor: FactoryDef,
@@ -44,7 +46,7 @@ FactoryDef.prototype = {
         var title = document.createElement("h3")
         var im = getImage(this, true)
         title.appendChild(im)
-        title.appendChild(new Text(formatName(this.name)))
+        title.appendChild(new Text(this.displayName))
         t.appendChild(title)
         var b
         if (this.max_ing) {
@@ -94,7 +96,7 @@ MinerDef.prototype.renderTooltip = function() {
     var title = document.createElement("h3")
     var im = getImage(this, true)
     title.appendChild(im)
-    title.appendChild(new Text(formatName(this.name)))
+    title.appendChild(new Text(this.displayName))
     t.appendChild(title)
     var b = document.createElement("b")
     b.textContent = "Energy consumption: "
@@ -111,12 +113,8 @@ MinerDef.prototype.renderTooltip = function() {
     b = document.createElement("b")
     b.textContent = "Mining speed: "
     t.appendChild(b)
-    t.appendChild(new Text(this.mining_speed.toDecimal()))
-    t.appendChild(document.createElement("br"))
-    b = document.createElement("b")
-    b.textContent = "Module slots: "
-    t.appendChild(b)
-    t.appendChild(new Text(this.moduleSlots))
+    // Stored per second; shown per minute like the rest of the page.
+    t.appendChild(new Text(this.mining_speed.mul(RationalFromFloat(60)).toDecimal() + "/min"))
     return t
 }
 
@@ -226,14 +224,9 @@ Factory.prototype = {
         if (this.factory.fuel) {
             return {"fuel": this.factory.fuel, "power": power.mul(count)}
         }
-        // Default drain value.
-        var drain = power.div(RationalFromFloat(30))
-        var divmod = count.divmod(one)
+        // Power scales with the machine count. (Factorio's idle drain for a
+        // partly-used machine doesn't exist in Foundry.)
         power = power.mul(count)
-        if (!divmod.remainder.isZero()) {
-            var idle = one.sub(divmod.remainder)
-            power = power.add(idle.mul(drain))
-        }
         power = power.mul(this.powerEffect(spec))
         return {"fuel": "electric", "power": power}
     },
@@ -318,6 +311,19 @@ var assembly_machine_categories = {
     "assembler": true
 }
 
+// A recipe's category is a list of machine tags in Foundry data (for example
+// ["smelter", "advanced_smelter"]); older data used a single string.
+function recipeCategories(recipe) {
+    if (Array.isArray(recipe.category)) {
+        return recipe.category
+    }
+    return recipe.category ? [recipe.category] : []
+}
+
+function recipeHasCategory(recipe, category) {
+    return recipeCategories(recipe).indexOf(category) !== -1
+}
+
 function compareFactories(a, b) {
     if (a.less(b)) {
         return -1
@@ -356,12 +362,12 @@ function findLowerTierFactory(spec, currentFactory, recipe) {
     var lowerTier = tierInfo.tier - 1
     var lowerName = buildFactoryName(tierInfo.baseName, lowerTier)
 
-    var factories = spec.factories[recipe.category]
-    if (!factories) return null
-
-    for (var i = 0; i < factories.length; i++) {
-        if (factories[i].name === lowerName) {
-            return factories[i]
+    for (var category of currentFactory.categories) {
+        var factories = spec.factories[category] || []
+        for (var i = 0; i < factories.length; i++) {
+            if (factories[i].name === lowerName) {
+                return factories[i]
+            }
         }
     }
     return null
@@ -386,24 +392,46 @@ function calculateMixedTier(spec, recipe, totalCount) {
     var divmod = totalCount.divmod(one)
     var integerPart = divmod.quotient
     var fractionalPart = divmod.remainder
+    var primaryFactory = currentFactory.factory
 
-    // Threshold: fractional >= 0.68 means round up
-    var threshold = RationalFromFloats(68, 100)
-    if (!fractionalPart.less(threshold)) return null  // >= 0.68
+    // Power is the average draw: each machine uses power for the share of
+    // time it is busy (Foundry machines have no idle drain).
+    var primaryPower = primaryFactory.energyUsage.mul(totalCount.sub(fractionalPart))
 
-    // Calculate lower tier count
-    var speedRatio = lowerFactory.speed.div(currentFactory.factory.speed)
-    var lowerCount = fractionalPart.div(speedRatio).ceil()
-
-    return {
-        primary: {
-            factory: currentFactory.factory,
-            count: integerPart
-        },
-        secondary: {
-            factory: lowerFactory,
-            count: lowerCount
+    // A whole number of machines needs no second tier.
+    if (fractionalPart.isZero()) {
+        return {
+            primary: {factory: primaryFactory, count: integerPart},
+            secondary: null,
+            power: primaryPower,
         }
+    }
+
+    // One lower-tier machine covers the fraction if the fraction is no more
+    // than the speed ratio (2/3 for Assembler I vs II, 3/4 for II vs III).
+    // Otherwise one more higher-tier machine is the better build.
+    var speedRatio = lowerFactory.speed.div(primaryFactory.speed)
+    if (speedRatio.less(fractionalPart)) {
+        return {
+            primary: {factory: primaryFactory, count: totalCount.ceil()},
+            secondary: null,
+            power: primaryFactory.energyUsage.mul(totalCount),
+        }
+    }
+    // Share of time the lower-tier machine is busy.
+    var lowerWork = fractionalPart.div(speedRatio)
+    var lowerPower = lowerFactory.energyUsage.mul(lowerWork)
+    if (integerPart.isZero()) {
+        return {
+            primary: {factory: lowerFactory, count: one},
+            secondary: null,
+            power: lowerPower,
+        }
+    }
+    return {
+        primary: {factory: primaryFactory, count: integerPart},
+        secondary: {factory: lowerFactory, count: one},
+        power: primaryPower.add(lowerPower),
     }
 }
 
@@ -428,6 +456,8 @@ function FactorySpec(factories, tiers) {
     this.crusher = crushers[0]
     var smelters = this.factories["smelter"].concat(this.factories["advanced_smelter"])
     this.smelter = smelters[0]
+    // Casting Machine by default; the Heavy Caster for recipes it can make.
+    this.caster = (this.factories["casting_machine"] || [null])[0]
     // DEFAULT_FURNACE = this.furnace.name
     this.miningProd = zero
     this.ignore = {}
@@ -439,6 +469,8 @@ function FactorySpec(factories, tiers) {
     
     this.tiers = tiers;
     this.metallurgy = tiers[0]
+    // Advanced Steelmaking researched: use Steel Beams (T2) at any tier.
+    this.advancedSteel = false
 }
 FactorySpec.prototype = {
     constructor: FactorySpec,
@@ -448,7 +480,7 @@ FactorySpec.prototype = {
         this.minimum = this.factories["assembler"][minIndex]
     },
     useMinimum: function(recipe) {
-        return recipe.category in assembly_machine_categories
+        return recipeCategories(recipe).some(c => c in assembly_machine_categories)
     },
     setCrusher: function(name) {
         var crushers = this.factories["crusher"]
@@ -459,8 +491,20 @@ FactorySpec.prototype = {
             }
         }
     },
+    // All machines that cast: Casting Machine, then Heavy Caster (if any).
+    casters: function() {
+        return (this.factories["casting_machine"] || []).concat(this.factories["heavy_caster"] || [])
+    },
+    setCaster: function(name) {
+        for (var caster of this.casters()) {
+            if (caster.name == name) {
+                this.caster = caster
+                return
+            }
+        }
+    },
     useCrusher: function(recipe) {
-        return recipe.category == "crusher"
+        return recipeHasCategory(recipe, "crusher")
     },
     setSmelter: function(name) {
         var smelters = this.factories["smelter"]
@@ -479,12 +523,7 @@ FactorySpec.prototype = {
         }
     },
     useSmelter: function(recipe) {
-        if (Array.isArray(recipe.category)) {
-            for (var i in recipe.category) {
-                return recipe.category[i] == "smelter" || recipe.category[i] == "advanced_smelter"
-            }
-        }
-        return recipe.category == "smelter" || recipe.category == "advanced_smelter"
+        return recipeHasCategory(recipe, "smelter") || recipeHasCategory(recipe, "advanced_smelter")
     },
     setMetallurgy: function(name) {
         for (var i = 0; i < this.tiers.length; i++) {
@@ -494,8 +533,33 @@ FactorySpec.prototype = {
                     solver.addDisabledRecipes(this.tiers[j].recipes)
                 }
                 solver.removeDisabledRecipes(this.metallurgy.recipes)
+                this.applySteelRecipe()
                 return
             }
+        }
+    },
+    setAdvancedSteel: function(enabled) {
+        this.advancedSteel = enabled
+        this.applySteelRecipe()
+    },
+    // Steel Beams (T2) needs Advanced Steelmaking (Science Pack IV). That comes
+    // after Tier 2 ore refinement (packs I-II) and before the blast furnace
+    // (packs I-V), so it is its own setting rather than part of a tier. Anyone
+    // at Tier 3 has it, so Tier 3 always uses it. It needs crushed ore, which
+    // Tier 1 doesn't have, so Tier 1 never uses it.
+    useAdvancedSteel: function() {
+        var tier = this.metallurgy.name
+        return tier === "T3" || (this.advancedSteel && tier !== "T1")
+    },
+    applySteelRecipe: function() {
+        var t1 = {"_base_steel_t1": true}
+        var t2 = {"_base_steel_t2": true}
+        if (this.useAdvancedSteel()) {
+            solver.addDisabledRecipes(t1)
+            solver.removeDisabledRecipes(t2)
+        } else {
+            solver.addDisabledRecipes(t2)
+            solver.removeDisabledRecipes(t1)
         }
     },
     getFactoryDef: function(recipe) {
@@ -503,21 +567,25 @@ FactorySpec.prototype = {
             return this.crusher
         }
         if (this.useSmelter(recipe)) {
-            var canUseBasicSmelter = false
-            if (Array.isArray(recipe.category)) {
-                for (var i in recipe.category) {
-                    if (recipe.category[i] == "smelter") canUseBasicSmelter = true;
-                }
-            }
-            else {
-                if (recipe.category == "smelter") canUseBasicSmelter = true;
-            }
-            if (!canUseBasicSmelter) {
+            if (!recipeHasCategory(recipe, "smelter")) {
                 return this.factories["advanced_smelter"][0]
             }
             return this.smelter
         }
-        var factories = this.factories[recipe.category]
+        // Recipes both casters can make (T3 plates and rods) use the preferred
+        // caster. Recipes only the Casting Machine makes always use it.
+        if (this.caster && recipeHasCategory(recipe, "heavy_caster") &&
+                recipeHasCategory(recipe, "casting_machine")) {
+            return this.caster
+        }
+        // Otherwise use the machines of the first tag that has any.
+        var factories = null
+        for (var category of recipeCategories(recipe)) {
+            if (this.factories[category]) {
+                factories = this.factories[category]
+                break
+            }
+        }
         if (!factories) {
             return null
         }
@@ -639,11 +707,15 @@ function getFactories(data) {
     var factories = []
     for (var name in data["machine"]) {
         var d = data["machine"][name]
+        // Older data sets list the drone port as an assembler; it doesn't craft.
+        if (d.name === "_base_transport_drone_port_i") {
+            continue
+        }
         var fuel = null
         if (d.energy_source && d.energy_source.type === "burner") {
             fuel = d.energy_source.fuel_category
         }
-        factories.push(new FactoryDef(
+        var factoryDef = new FactoryDef(
             d.name,
             d.icon_col,
             d.icon_row,
@@ -653,7 +725,11 @@ function getFactories(data) {
             d.module_slots,
             RationalFromFloat(d.energy_usage),
             fuel
-        ))
+        )
+        if (d.localized_name) {
+            factoryDef.displayName = d.localized_name.en
+        }
+        factories.push(factoryDef)
     }
     for (var name in data["miners"]) {
         var d = data["miners"][name]
@@ -671,7 +747,7 @@ function getFactories(data) {
         for (var oname in d.overrides) {
             overrides[oname] = RationalFromFloats(d.overrides[oname], 60)
         }
-        factories.push(new MinerDef(
+        var minerDef = new MinerDef(
             d.name,
             d.icon_col,
             d.icon_row,
@@ -682,7 +758,11 @@ function getFactories(data) {
             RationalFromFloat(d.energy_usage),
             fuel,
             overrides
-        ))
+        )
+        if (d.localized_name) {
+            minerDef.displayName = d.localized_name.en
+        }
+        factories.push(minerDef)
     }
     return factories
 }

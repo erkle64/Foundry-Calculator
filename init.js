@@ -136,6 +136,22 @@ function loadDataRunner(modName, callback) {
     xobj.send(null)
 }
 
+// Recipes the solver should not use unless asked:
+// - base-station ("primitive") recipes are hand-crafted, not made by a factory;
+// - the crystal ore alternatives need Xeno-Crystals, which the calculator would
+//   treat as free and so prefer over plain crushing.
+// Left enabled, the solver picks them as cheaper ways to make plates and rods.
+function defaultDisabledRecipes(recipes) {
+    var disabled = {}
+    for (var name in recipes) {
+        var recipe = recipes[name]
+        if (recipeHasCategory(recipe, "base_station") || /_crystals$/.test(name)) {
+            disabled[name] = true
+        }
+    }
+    return disabled
+}
+
 function loadData(modName, settings) {
     recipeTable = new RecipeTable(document.getElementById("totals"))
     if (!settings) {
@@ -181,6 +197,7 @@ function loadData(modName, settings) {
         itemGroups = getItemGroups(items, data)
         solver = new Solver(items, recipes)
         solver.tiers = data['tiers']
+        solver.addDisabledRecipes(defaultDisabledRecipes(recipes))
         spec.setMetallurgy(data['tiers'][0].name)
 
         renderSettings(settings)

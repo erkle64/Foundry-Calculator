@@ -72,7 +72,8 @@ function searchTargets() {
             }
             currentHrHasContent = false
         } else {
-            let title = item.name.replace(/-/g, "")
+            // Match the name shown in the game as well as the internal ID.
+            let title = ((item.displayName || "") + " " + item.name).toLowerCase().replace(/[^a-z0-9]+/g, "")
             if (title.indexOf(search_text) === -1) {
                 this.style.display = "none"
             } else {
@@ -136,6 +137,14 @@ function RateHandler(target) {
 // data.
 function changeMod() {
     var modName = currentMod()
+    // Switching resets the items and settings, so ask first.
+    var previous = changeMod.previous || normalizeDataSetName(loadSettings(window.location.hash).data)
+    if (build_targets.length > 0 &&
+            !window.confirm("Switching the recipe set clears your items and settings. Continue?")) {
+        document.getElementById("data_set").value = previous
+        return
+    }
+    changeMod.previous = modName
 
     reset()
     loadData(modName)
@@ -170,6 +179,13 @@ function changeMin(min) {
     itemUpdate()
 }
 
+// Triggered when the preferred caster is changed.
+function changeCaster(caster) {
+    spec.setCaster(caster.name)
+    solver.findSubgraphs(spec)
+    itemUpdate()
+}
+
 // Triggered when the crusher is changed.
 function changeCrusher(crusher) {
     spec.setCrusher(crusher.name)
@@ -185,15 +201,15 @@ function changeSmelter(smelter) {
 }
 
 // Triggered when the metallurgy is changed.
-function changeMetallurgy(metallurgy) {
-    spec.setMetallurgy(metallurgy.name)
+// Triggered when the Advanced Steelmaking checkbox is toggled.
+function changeAdvancedSteel(event) {
+    spec.setAdvancedSteel(event.target.checked)
     solver.findSubgraphs(spec)
     itemUpdate()
 }
 
-// Triggered when the preferred fuel is changed.
-function changeFuel(fuel) {
-    setPreferredFuel(fuel.name)
+function changeMetallurgy(metallurgy) {
+    spec.setMetallurgy(metallurgy.name)
     solver.findSubgraphs(spec)
     itemUpdate()
 }
@@ -214,18 +230,6 @@ function changeKovarex(event) {
 function changeBelt(belt) {
     setPreferredBelt(belt.name)
     display()
-}
-
-// Triggered when the minimum pipe length is changed.
-function changePipeLength(event) {
-    setMinPipe(event.target.value)
-    display()
-}
-
-// Triggered when the mining productivity bonus is changed.
-function changeMprod() {
-    spec.miningProd = getMprod()
-    itemUpdate()
 }
 
 // Triggered when the default module is changed.
