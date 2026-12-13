@@ -688,7 +688,12 @@ def addSprites(file_path, parsed_data, sheet_prefix: str, write_sprites: bool):
         with open("sprite_sheet.png", "rb") as f:
             sprite_sheet_hash = hashlib.md5(f.read()).hexdigest()[:5]
         print(f"Sprite sheet hash: {sprite_sheet_hash}")
-        os.rename("sprite_sheet.png", f"{sheet_prefix}-{sprite_sheet_hash}.png")
+        dest_path = f"{sheet_prefix}-{sprite_sheet_hash}.png"
+        # os.rename() raises on Windows (unlike POSIX) if dest already
+        # exists, e.g. when re-running with an unchanged sprite sheet.
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        os.rename("sprite_sheet.png", dest_path)
         parsed_data['sprites']['hash'] = sprite_sheet_hash
         parsed_data['sprites']['width'] = sprite_sheet.width
         
