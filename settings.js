@@ -21,17 +21,18 @@ function Modification(name, filename, legacy, sheetSize) {
     this.sheetSize = sheetSize
 }
 
+// Newest first: this is the order of the "recipe set" list.
 var MODIFICATIONS = {
-    "0-4-3-3582": new Modification("Vanilla 0.4.3.3582", "vanilla-0.4.3.3582.json", false, [1024, 1024]),    
-    "0.6.0.17632": new Modification("Vanilla 0.6.0.17632", "vanilla-0.6.0.17632.json", false, [1024, 1024]),
-    "0-5-0-10769": new Modification("Vanilla Demo 0.5.0.10769", "vanilla-demo-0.5.0.10769.json", false, [1024, 1024]),
-    "0-5-2-14492": new Modification("Vanilla 0.5.2.14492", "vanilla-0.5.2.14492.json", false, [1024, 1024]),
+    "0.6.0.26518": new Modification("Vanilla 0.6.0.26518", "vanilla-0.6.0.26518.json", false, [1024, 1024]),
+    "0.6.0.22572": new Modification("Vanilla 0.6.0.22572", "vanilla-0.6.0.22572.json", false, [1024, 1024]),
     "0.6.0.21116": new Modification("Vanilla 0.6.0.21116", "vanilla-0.6.0.21116.json", false, [1024, 1024]),
-    "0.6.0.22572" : new Modification("Vanilla 0.6.0.22572", "vanilla-0.6.0.22572.json", false, [1024, 1024]),
-    "latest": new Modification("Latest", "latest.json", false, [1024, 1024]),
+    "0.6.0.17632": new Modification("Vanilla 0.6.0.17632", "vanilla-0.6.0.17632.json", false, [1024, 1024]),
+    "0-5-2-14492": new Modification("Vanilla 0.5.2.14492", "vanilla-0.5.2.14492.json", false, [1024, 1024]),
+    "0-5-0-10769": new Modification("Vanilla Demo 0.5.0.10769", "vanilla-demo-0.5.0.10769.json", false, [1024, 1024]),
+    "0-4-3-3582": new Modification("Vanilla 0.4.3.3582", "vanilla-0.4.3.3582.json", false, [1024, 1024]),
 }
 
-var DEFAULT_MODIFICATION = "0.6.0.22572"
+var DEFAULT_MODIFICATION = "0.6.0.26518"
 
 function addOverrideOptions(version) {
     var tag = "local-" + version.replace(/\./g, "-")
@@ -43,6 +44,8 @@ function addOverrideOptions(version) {
 // Ideally we'd write this as a generalized function, but for now we can hard-
 // code these version upgrades.
 var modUpdates = {
+    // Old links to the "Latest" set open the newest version.
+    "latest": DEFAULT_MODIFICATION,
 }
 
 function normalizeDataSetName(modName) {
@@ -186,7 +189,8 @@ function renderPrecisions(settings) {
 }
 
 // minimum assembler
-var DEFAULT_MINIMUM = "3"
+// Index into the assembler list (1 = Assembler I).
+var DEFAULT_MINIMUM = "2"
 
 var minimumAssembler = DEFAULT_MINIMUM
 
@@ -227,8 +231,7 @@ function setMinimumAssembler(min) {
 
 // crusher
 
-// Assigned during FactorySpec initialization.
-var DEFAULT_CRUSHER = 'Crusher II'
+var DEFAULT_CRUSHER = '_base_crusher_ii'
 
 function renderCrusher(settings) {
     var crusherName = DEFAULT_CRUSHER
@@ -257,8 +260,8 @@ function renderCrusher(settings) {
 
 // smelter
 
-// Assigned during FactorySpec initialization.
-var DEFAULT_SMELTER = 'Advanced Smelter'
+// The Smelter (advanced); the small smelter is _base_smelter_small_i.
+var DEFAULT_SMELTER = '_base_smelter_i'
 
 function renderSmelter(settings) {
     var smelterName = DEFAULT_SMELTER
@@ -280,6 +283,38 @@ function renderSmelter(settings) {
         "smelter_dropdown",
         d => d.name === smelterName,
         changeSmelter,
+    )
+    labels.append(d => getImage(d, false, dropdown.node()))
+    cell.replaceChild(node, oldNode)
+}
+
+// caster (Casting Machine or Heavy Caster, for T3 plates and rods)
+
+var DEFAULT_CASTER = '_base_casting_machine'
+
+function renderCaster(settings) {
+    var casterName = DEFAULT_CASTER
+    if ("caster" in settings) {
+        casterName = settings.caster
+    }
+    spec.setCaster(casterName)
+    let casters = spec.casters()
+    // Data sets without the Heavy Caster have nothing to choose.
+    document.getElementById("caster_row").style.display = casters.length > 1 ? "" : "none"
+    if (!spec.caster) {
+        return
+    }
+    var oldNode = document.getElementById("caster")
+    var cell = oldNode.parentNode
+    var node = document.createElement("span")
+    node.id = "caster"
+    let dropdown = makeDropdown(d3.select(node))
+    let inputs = dropdown.selectAll("div").data(casters).join("div")
+    let labels = addInputs(
+        inputs,
+        "caster_dropdown",
+        d => d.name === spec.caster.name,
+        changeCaster,
     )
     labels.append(d => getImage(d, false, dropdown.node()))
     cell.replaceChild(node, oldNode)
@@ -318,30 +353,14 @@ var DEFAULT_FUEL = "_base_ore_ignium"
 
 var preferredFuel
 
+// No Foundry machine in the calculator burns fuel, so there is no fuel setting.
+// The preferred fuel is still set because the fuel code reads it.
 function renderFuel(settings) {
     var fuelName = DEFAULT_FUEL
     if ("fuel" in settings) {
         fuelName = settings.fuel
     }
     setPreferredFuel(fuelName)
-    var oldNode = document.getElementById("fuel")
-    var cell = oldNode.parentNode
-    var node = document.createElement("span")
-    node.id = "fuel"
-    let dropdown = makeDropdown(d3.select(node))
-    let inputs = dropdown.selectAll("div").data(fuel).join("div")
-    let labels = addInputs(
-        inputs,
-        "fuel_dropdown",
-        d => d.name === fuelName,
-        changeFuel,
-    )
-    labels.append(d => {
-        let im = getImage(d, false, dropdown.node())
-        im.title += " (" + d.valueString() + ")"
-        return im
-    })
-    cell.replaceChild(node, oldNode)
 }
 
 function setPreferredFuel(name) {
@@ -460,44 +479,6 @@ function setPreferredBelt(name) {
             preferredBeltSpeed = belt.speed
         }
     }
-}
-
-// pipe
-var DEFAULT_PIPE = RationalFromFloat(17)
-
-var minPipeLength = DEFAULT_PIPE
-var maxPipeThroughput = null
-
-function renderPipe(settings) {
-    var pipe = DEFAULT_PIPE.toDecimal(0)
-    if ("pipe" in settings) {
-        pipe = settings.pipe
-    }
-    setMinPipe(pipe)
-    document.getElementById("pipe_length").value = minPipeLength.toDecimal(0)
-}
-
-function setMinPipe(lengthString) {
-    minPipeLength = RationalFromString(lengthString)
-    maxPipeThroughput = pipeThroughput(minPipeLength)
-}
-
-// mining productivity bonus
-var DEFAULT_MINING_PROD = "0"
-
-function renderMiningProd(settings) {
-    var mprod = DEFAULT_MINING_PROD
-    if ("mprod" in settings) {
-        mprod = settings.mprod
-    }
-    var mprodInput = document.getElementById("mprod")
-    mprodInput.value = mprod
-    spec.miningProd = getMprod()
-}
-
-function getMprod() {
-    var mprod = document.getElementById("mprod").value
-    return RationalFromFloats(Number(mprod), 100)
 }
 
 // default module
@@ -636,8 +617,8 @@ function renderTooltip(settings) {
     input.checked = tooltipsEnabled
 }
 
-// debug tab
-var DEFAULT_DEBUG = true
+// debug tab (rendering it on every change is slow, so it starts off)
+var DEFAULT_DEBUG = false
 
 var showDebug = DEFAULT_DEBUG
 
@@ -664,6 +645,18 @@ function renderMixedTier(settings) {
     input.checked = mixedTierEnabled
 }
 
+// Advanced Steelmaking researched (Steel Beams T2)
+var DEFAULT_ADVANCED_STEEL = false
+
+function renderAdvancedSteel(settings) {
+    var enabled = DEFAULT_ADVANCED_STEEL
+    if ("as" in settings) {
+        enabled = settings.as === "on"
+    }
+    spec.setAdvancedSteel(enabled)
+    document.getElementById("advanced_steel").checked = enabled
+}
+
 // all
 function renderSettings(settings) {
     renderMixedTier(settings)
@@ -673,14 +666,14 @@ function renderSettings(settings) {
     renderPrecisions(settings)
     renderMinimumAssembler(settings)
     renderCrusher(settings)
+    renderCaster(settings)
     renderSmelter(settings)
+    renderAdvancedSteel(settings)
     renderMetallurgy(settings)
     renderFuel(settings)
     renderOil(settings)
     renderKovarex(settings)
     renderBelt(settings)
-    renderPipe(settings)
-    renderMiningProd(settings)
     renderDefaultModule(settings)
     renderDefaultBeacon(settings)
     renderVisualizerType(settings)

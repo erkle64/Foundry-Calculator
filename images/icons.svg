@@ -4,25 +4,9 @@
             svg {
                 color: black;
             }
-            #gear {
-                transform: translate(24px, 0px);
-            }
-            #sankey {
-                transform: translate(0px, 32px);
-            }
-            #boxline {
-                transform: translate(64px, 32px);
-            }
-            #right {
-                transform: translate(0px, 100px);
-            }
-            #right:hover {
-                transform: translate(0px, 100px) rotate(90deg);
-                transition-duration: 0.5s;
-            }
-            #rightarrow {
-                transform: translate(16px, 100px);
-            }
+            /* No per-icon transforms here: the page draws these icons with <use>,
+               and browsers apply this file's CSS to those copies, which moved the
+               icons out of their 16px/32px boxes. */
         ]]>
     </style>
     <path id="popout" fill="none" stroke="currentColor" stroke-width="2px" d="

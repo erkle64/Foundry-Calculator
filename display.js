@@ -128,13 +128,6 @@ function Header(name, colSpan) {
 
 var NO_MODULE = "no module"
 
-function pipeValues(rate) {
-    var pipes = rate.div(maxPipeThroughput).ceil()
-    var perPipeRate = rate.div(pipes)
-    var length = pipeLength(perPipeRate).floor()
-    return {pipes: pipes, length: length}
-}
-
 function ItemIcon(item, canIgnore) {
     this.item = item
     this.name = item.name
@@ -212,37 +205,11 @@ class BeltCells {
     }
 }
 
-class PipeCells {
-    constructor(row) {
-        let pipeCell = document.createElement("td")
-        pipeCell.colSpan = 2
-        pipeCell.classList.add("pad-right")
-        row.appendChild(pipeCell)
-        let pipeItem = solver.items["_base_pipe"]
-        pipeCell.appendChild(getImage(pipeItem, true))
-        this.pipeNode = document.createElement("tt")
-        pipeCell.appendChild(this.pipeNode)
-    }
-    setRate(rate) {
-        if (rate.equal(zero)) {
-            this.pipeNode.textContent = " \u00d7 0"
-            return
-        }
-        let pipe = pipeValues(rate)
-        let pipeString = ""
-        if (one.less(pipe.pipes)) {
-            pipeString += " \u00d7 " + pipe.pipes.toDecimal(0)
-        }
-        pipeString += " \u2264 " + pipe.length.toDecimal(0)
-        this.pipeNode.textContent = pipeString
-    }
-}
-
 function addBeltCells(row, item) {
+    // Fluids get no belt or pipe count: Foundry's pipe throughput isn't in the
+    // game templates, and Factorio's pipe-length formula doesn't apply.
     if (item.phase == "solid") {
         return new BeltCells(row)
-    } else if (item.phase == "fluid") {
-        return new PipeCells(row)
     } else {
         row.appendChild(document.createElement("td"))
         row.appendChild(document.createElement("td"))
@@ -639,41 +606,41 @@ class FactoryCountCells {
             this.factoryCell.appendChild(new Text(" : "))
         }
 
-        // Try mixed tier calculation
+        let factory = spec.getFactory(recipe)
         let mixedTier = calculateMixedTier(spec, recipe, count)
-
-        if (mixedTier && !mixedTier.primary.count.isZero()) {
+        if (mixedTier) {
             this.renderMixedTierDisplay(mixedTier)
-            let factory = spec.getFactory(recipe)
-            return {factory, count}
-        } else {
-            // Normal single-tier display
-            let factory = spec.getFactory(recipe)
-            var image = getImage(factory.factory)
+            return {factory, count, mixedTier}
+        }
+        // Normal single-tier display
+        var image = getImage(factory.factory)
+        image.classList.add("display")
+        this.factoryCell.appendChild(image)
+        this.factoryCell.appendChild(new Text(" ×"))
+        this.countNode.textContent = alignCount(count)
+        return {factory, count, mixedTier: null}
+    }
+    // Shows whole machines. A lower-tier machine, if any, goes on a second
+    // line so the count column keeps its width.
+    renderMixedTierDisplay(mixedTier) {
+        let parts = [mixedTier.primary]
+        if (mixedTier.secondary) {
+            parts.push(mixedTier.secondary)
+        }
+        this.countNode.textContent = ""
+        parts.forEach((part, i) => {
+            if (i > 0) {
+                this.factoryCell.appendChild(document.createElement("br"))
+            }
+            let image = getImage(part.factory)
             image.classList.add("display")
             this.factoryCell.appendChild(image)
-            this.factoryCell.appendChild(new Text(" \u00d7"))
-            this.countNode.textContent = alignCount(count)
-            return {factory, count}
-        }
-    }
-    renderMixedTierDisplay(mixedTier) {
-        // Primary factory (higher tier)
-        let primaryImage = getImage(mixedTier.primary.factory)
-        primaryImage.classList.add("display")
-        this.factoryCell.appendChild(primaryImage)
-        this.factoryCell.appendChild(new Text(" \u00d7"))
-
-        // Primary count in countNode
-        this.countNode.textContent = alignCount(mixedTier.primary.count)
-
-        // Add separator and secondary tier
-        this.countNode.appendChild(new Text(" + "))
-        let secondaryImage = getImage(mixedTier.secondary.factory)
-        secondaryImage.classList.add("display")
-        this.countNode.appendChild(secondaryImage)
-        this.countNode.appendChild(new Text(" \u00d7"))
-        this.countNode.appendChild(new Text(alignCount(mixedTier.secondary.count)))
+            this.factoryCell.appendChild(new Text(" ×"))
+            let line = document.createElement("div")
+            line.classList.add("mixed-count")
+            line.textContent = alignCount(part.count)
+            this.countNode.appendChild(line)
+        })
     }
 }
 
@@ -772,7 +739,7 @@ FactoryRow.prototype = {
     // of module slots, presence of the beacon info, and/or presence of the
     // module-copy buttons.
     displayFactory: function(rate) {
-        let {count, factory} = this.factoryCells.setCount(this.recipe, rate)
+        let {count, factory, mixedTier} = this.factoryCells.setCount(this.recipe, rate)
         if (count.isZero()) {
             this.setHasNoModules()
             return
@@ -814,7 +781,11 @@ FactoryRow.prototype = {
         } else {
             this.setHasNoModules()
         }
-        this.power = this.factory.powerUsage(spec, this.count)
+        if (mixedTier) {
+            this.power = {"fuel": "electric", "power": mixedTier.power}
+        } else {
+            this.power = this.factory.powerUsage(spec, this.count)
+        }
         this.setPower(this.power)
     },
     updateDisplayedModules: function() {
@@ -940,6 +911,10 @@ function GroupRow(group, itemRates, totals, fuelUsers) {
                 cell.classList.add("factory")
                 if (j == 0) {
                     cell.classList.add("leftmost")
+                }
+                // Columns 2-4 are modules, beacons and the copy arrow.
+                if (j >= 2 && j <= 4) {
+                    cell.classList.add("module")
                 }
                 row.appendChild(cell)
             }
@@ -1085,9 +1060,9 @@ function RecipeTable(node) {
     this.node = node
     var headers = [
         Header(""),
-        Header("items/" + rateName, 2),
+        Header("items/" + longRateNames[rateName], 2),
         Header("belts", 2),
-        Header("surplus/" + rateName),
+        Header("surplus/" + longRateNames[rateName]),
         Header("factories", 2),
         Header("modules", 1),
         Header("beacons", 1),
@@ -1110,6 +1085,10 @@ function RecipeTable(node) {
         th.colSpan = headers[i].colSpan
         if (i > 1) {
             th.classList.add("pad")
+        }
+        // Modules, beacons and the module copy arrow.
+        if (i >= 5 && i <= 7) {
+            th.classList.add("module")
         }
         header.appendChild(th)
     }
@@ -1139,8 +1118,8 @@ function RecipeTable(node) {
 RecipeTable.prototype = {
     constructor: RecipeTable,
     setRecipeHeader: function() {
-        this.recipeHeader.textContent = "items/" + rateName
-        this.wasteHeader.textContent = "surplus/" + rateName
+        this.recipeHeader.textContent = "items/" + longRateNames[rateName]
+        this.wasteHeader.textContent = "surplus/" + longRateNames[rateName]
     },
     updateDisplayedModules: function() {
         for (var i = 0; i < this.rowArray.length; i++) {
@@ -1150,6 +1129,8 @@ RecipeTable.prototype = {
     },
     displaySolution: function(totals) {
         this.setRecipeHeader()
+        // Foundry has no modules: hide those columns when the data has none.
+        this.node.classList.toggle("no-modules", sortedModules.length === 0)
         var sortedTotals
         if (sortOrder == "topo") {
             sortedTotals = totals.topo

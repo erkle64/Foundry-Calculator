@@ -24,23 +24,27 @@ def unpack_all_assets(source_folder: str, destination_folder: str):
 
 destination_folder = "./extracted_data";
 
-def main(): 
+def main():
+    global destination_folder
     parser = argparse.ArgumentParser()
     parser.add_argument("--sheet_prefix", default="images/sprite-sheet")
     parser.add_argument("--datafile", default=r"/mnt/e/steamLibrary/steamapps/common/FOUNDRY/foundry_Data/StreamingAssets/AssetBundles/foundry_main_bundle")
-    parser.add_argument("--outfile", default="data.json")
+    parser.add_argument("--outfile", default="./data/latest.json")
+    parser.add_argument("--extract_dir", default=destination_folder,
+                        help="Where the unpacked templates and sprites are cached. Delete it to re-extract.")
     parser.add_argument("--write_sprites", action="store_true")
     args = parser.parse_args()
+    destination_folder = args.extract_dir
 
-
-    extract_all_MonoBehaviour(args.datafile)    
+    extract_all_MonoBehaviour(args.datafile)
     parsed_data = parseMonoBehaviour()
 
     removeBrokenItemsAndrecipes(parsed_data)
 
     addSprites(args.datafile, parsed_data, args.sheet_prefix, args.write_sprites)
+    setTierIcons(parsed_data)
     # Save the parsed data as JSON
-    with open("./data/latest.json", "w") as json_file:
+    with open(args.outfile, "w") as json_file:
         json.dump(parsed_data, json_file, indent=4, sort_keys=True)
         print(f"Parsed data has been saved to {json_file.name}")    
 
@@ -104,7 +108,7 @@ def parseMonoBehaviour() -> dict:
     parsed_data['items'] = {}
     parsed_data['recipes'] = {}
     for root, dirs, files in os.walk(destination_folder):
-        path = root[len(destination_folder) + 1:]
+        path = os.path.relpath(root, destination_folder).replace(os.sep, "/")
         if path.lower().startswith("Assets/FoundryTemplates/Items".lower()):
             for file in files:
                 parsed_data['items'].update(parseItems(path, file))
@@ -112,12 +116,58 @@ def parseMonoBehaviour() -> dict:
             for file in files:
                 parsed_data['items'].update(parseLiquid(path, file))
     for root, dirs, files in os.walk(destination_folder):
-        path = root[len(destination_folder) + 1:]
+        path = os.path.relpath(root, destination_folder).replace(os.sep, "/")
         if path.lower().startswith("Assets/FoundryTemplates/CraftingRecipes/".lower()):
             for file in files:
                 parsed_data['recipes'].update(parseRecipes(parsed_data, path, file))
-    parsed_data.update(addExtraData(parsed_data))        
+        if path.lower().startswith("Assets/FoundryTemplates/BlastFurnaceModes".lower()):
+            for file in files:
+                parsed_data['recipes'].update(parseBlastFurnaceMode(parsed_data, path, file))
+    parsed_data.update(addExtraData(parsed_data))
     return parsed_data
+
+
+def elementalAmount(entry: dict):
+    """Fluid amounts are stored as strings (litres). Keep whole numbers as ints."""
+    amount = float(entry.get("amount_str", "0") or 0)
+    return int(amount) if amount.is_integer() else amount
+
+
+def elementalEntries(entries) -> list:
+    return [{"name": e["identifier"], "amount": elementalAmount(e)} for e in (entries or [])]
+
+
+def parseBlastFurnaceMode(parsed_data: dict, path: str, file: str) -> dict:
+    """
+    Blast furnace modes turn ore into molten metal (and slag). They are not crafting
+    recipes in the game, so they are added as recipes of the "blast_furnace" category.
+    No machine has that category: the furnace's speed depends on temperature, towers and
+    hot air, which the templates don't state, so the calculator shows the material flow
+    without a machine count.
+    """
+    file_path = os.path.join(destination_folder, path, file)
+    with open(file_path, "r", encoding="utf-8") as f:
+        json_data = json.load(f)
+    name = json_data["identifier"]
+    results = elementalEntries(json_data.get("output_data_elemental"))
+    for result in results:
+        if result["name"] not in parsed_data["items"]:
+            print(f"Warning: {result['name']} not found in items. Skipping blast furnace mode {name}.")
+            return {}
+    return {name: {
+        "name": name,
+        "localized_name": {"en": "Blast Furnace: " + json_data.get("name", name)},
+        "type": "recipe",
+        "enabled": False,
+        "icon_identifier": json_data.get("icon_identifier", ""),
+        "energy_required": 1,
+        "category": ["blast_furnace"],
+        "order": "a",
+        "subgroup": "all",
+        "ingredients": [{"name": i["identifier"], "amount": i["amount"]} for i in json_data.get("input_data", [])],
+        "results": results,
+        "result": {},
+    }}
     
 
 def parseRecipes(parsed_data : dict, path: str, file: str) -> dict:
@@ -160,8 +210,12 @@ def parseRecipes(parsed_data : dict, path: str, file: str) -> dict:
                     result.pop('percentage_str')
                 if 'identifier' in result:
                     result['name'] = result.pop('identifier')
+            # Fluids (water, olumite, molten metal, ...) are kept in separate fields.
+            recipe_data['ingredients'] += elementalEntries(json_data.get("inputElemental_data"))
+            recipe_data['results'] += elementalEntries(json_data.get("outputElemental_data"))
+            for result in recipe_data['results'] + recipe_data['ingredients']:
                 if result['name'] not in parsed_data['items']:
-                    print(f"Warning: {result['name']} not found in items. Skipping result.")
+                    print(f"Warning: {result['name']} not found in items. Skipping recipe {recipe_data['name']}.")
                     return {}
             recipe_data['result'] = json_data.get("result", {})
             
@@ -368,6 +422,9 @@ def addExtraData(parsed_data) -> dict:
             **getResources(parsed_data)
         },
             "tiers": [
+        # Recipes that belong to a metallurgy tier. Choosing a tier in the calculator
+        # disables the recipes of every other tier. Steel Beams (T2) is grouped with T3.
+        # icon_item names the item whose sprite is used for the tier.
         {
             "name": "T1",
             "displayName": "Tier 1",
@@ -377,8 +434,7 @@ def addExtraData(parsed_data) -> dict:
                 "_base_technum_rods_t1": True,
                 "_base_steel_t1": True
             },
-            "icon_col": 0,
-            "icon_row": 11
+            "icon_item": "_base_rubble_xenoferrite"
         },
         {
             "name": "T2",
@@ -389,10 +445,9 @@ def addExtraData(parsed_data) -> dict:
                 "_base_ore_technum": True,
                 "_base_xf_plates_t2": True,
                 "_base_technum_rods_t2": True,
-                "_base_steel_t2": True
+                "_base_steel_t1": True
             },
-            "icon_col": 2,
-            "icon_row": 9
+            "icon_item": "_base_xf_steel_beams"
         },
         {
             "name": "T3",
@@ -402,18 +457,29 @@ def addExtraData(parsed_data) -> dict:
                 "_base_ore_xenoferrite": True,
                 "_base_ore_technum": True,
                 "_base_bfm_te": True,
-                "_base_bfm_xf":True,
+                "_base_bfm_xf": True,
                 "_base_xf_plates_t3": True,
                 "_base_technum_rods_t3": True,
                 "_base_steel_t2": True
             },
-            "icon_col": 1,
-            "icon_row": 14
+            "icon_item": "_base_molten_xf"
         }
     ],
     }
     
     return extra_data
+
+def setTierIcons(parsed_data):
+    """Give each metallurgy tier the sprite position of its icon item."""
+    for tier in parsed_data['tiers']:
+        item = parsed_data['items'].get(tier.get('icon_item'), {})
+        if 'icon_col' in item:
+            tier['icon_col'] = item['icon_col']
+            tier['icon_row'] = item['icon_row']
+        else:
+            print(f"Warning: no icon for tier {tier['name']}")
+            tier['icon_col'] = 0
+            tier['icon_row'] = 0
 
 def getResources(parsed_data) -> dict:
     return  {
@@ -487,7 +553,7 @@ def getResources(parsed_data) -> dict:
         },
         "_resource_base_olumite": {
             "category": "fluid",
-            "iconidentifier": "fluid_olumite",
+            "icon_identifier": "olumite",
             "localized_name": {
                 "en": "Crude Olumite"
             },
@@ -502,23 +568,8 @@ def getResources(parsed_data) -> dict:
             },
             "name": "_resource_base_olumite"
         },
-        "_resource_base_water": {
-            "category": "fluid",
-            "icon_identifier": "water",
-            "localized_name": {
-                "en": "Water"
-            },
-            "minable": {
-                "mining_time": 1,
-                "results": [
-                    {
-                        "amount": 1,
-                        "name": "_base_water"
-                    }
-                ]
-            },
-            "name": "_resource_base_water"
-        }
+        # Water comes from pipe intakes, whose throughput the templates don't state,
+        # so it is left as a raw input (no machine) rather than mined by a pumpjack.
     }
 
 def getMachines(parsed_data) -> dict:
@@ -527,7 +578,7 @@ def getMachines(parsed_data) -> dict:
     """
     machines = {}
     for root, dirs, files in os.walk(destination_folder):
-        path = root[len(destination_folder) + 1:]
+        path = os.path.relpath(root, destination_folder).replace(os.sep, "/")
         if path.lower().startswith("assets/foundrytemplates/buildableobjects".lower()):
             for file in files: 
                 machines.update(getMachinesFromFile(path, file, machines, parsed_data))
@@ -543,14 +594,18 @@ def getMachinesFromFile(path: str, file: str, machines: dict, parsed_data) -> di
     try:
         with open(file_path, "r", encoding="utf-8") as f:
             json_data = json.load(f)
-            if json_data.get("producer_recipeType_tags") == []:
+            modular_tags = json_data.get("modularProducer_recipeType_tags") or []
+            if not json_data.get("producer_recipeType_tags") and not modular_tags:
                 return {}
-            if json_data.get("type") in  [31, 41, 62, 81, 69]:  # Type 31 is are doors which for some reason got taggd with assmebler
+            # Not production machines, although some carry producer tags:
+            # 31 doors, 52 research, 64 transport drone port, 87 quarry,
+            # 89 exploration analyzer / props, and a few others.
+            if json_data.get("type") in  [31, 41, 52, 62, 64, 69, 81, 87, 89]:
                 return {}
             modId = json_data.get("modIdentifier", "_base")
             crafting_categories = json_data.get("producer_recipeType_tags")
-            machine_data["crafting_categories"] = crafting_categories 
-            
+            machine_data["crafting_categories"] = crafting_categories
+
             machine_data['name'] = json_data.get("identifier", "Unknown")
             machine_data['localized_name'] = {
                 "en": json_data.get("m_Name", "Unknown")[:-4] # Remove the " BOT" at the end
@@ -561,14 +616,22 @@ def getMachinesFromFile(path: str, file: str, machines: dict, parsed_data) -> di
                 print(f"Invalid energy consumption value in {file_path}: {json_data.get('energyConsumptionKW_str', 0)}")
                 return {}
             
-            machine_data['crafting_speed'] = float(json_data.get("producer_recipeTimeModifier_str", "1"))
+            machine_data['crafting_speed'] = float(json_data.get("producer_recipeTimeModifier_str") or "1")
             if json_data.get("autoProducer_recipeType_tag", "unkown") != "":
                 machine_data["crafting_categories"] = [json_data.get("autoProducer_recipeType_tag", "unkown")]
                 machine_data['crafting_speed'] = float(json_data.get("autoProducer_recipeTimeModifier_str", ""))
+            if modular_tags:
+                # Modular buildings such as the Heavy Caster.
+                machine_data["crafting_categories"] = modular_tags
+                machine_data['crafting_speed'] = float(json_data.get("modularProducer_recipeTimeModifier_str", "1"))
 
-            machine_data['icon_identifier'] = parsed_data['items'][machine_data['name']]['icon_identifier']
+            machine_item = parsed_data['items'][machine_data['name']]
+            machine_data['icon_identifier'] = machine_item['icon_identifier']
+            # The building's item carries the in-game name (e.g. "Heavy Caster").
+            machine_data['localized_name'] = dict(machine_item['localized_name'])
     except Exception as e:
-        print(f"Error parsing {file_path}: {e}")        
+        print(f"Error parsing {file_path}: {e}")
+        return {}
     return {machine_data['name'] : machine_data}
 
 def getFuelData(parsed_data) -> list:
