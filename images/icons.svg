@@ -4,11 +4,12 @@
             svg {
                 color: black;
             }
-            /* No per-icon transforms here: the page draws these icons with <use>,
-               and browsers apply this file's CSS to those copies, which moved the
-               icons out of their 16px/32px boxes. */
         ]]>
     </style>
+    <!-- The icons live in <defs> at their own origin, because the page draws them
+         with <use href="icons.svg#id"> in 16px/32px boxes. (Positioning them with
+         CSS transforms moved the page's copies out of those boxes too.) -->
+    <defs>
     <path id="popout" fill="none" stroke="currentColor" stroke-width="2px" d="
         M 13,5 L 1,5 L 1,23 L 19,23 L 19,10
         M 10,14 L 23,1
@@ -93,4 +94,13 @@
         <path stroke="currentColor" stroke-width="4" stroke-linecap="round"
             fill="none" d="M 10,2 L 16,8 L 10,14 M 2,8 L 16,8" />
     </g>
+    </defs>
+
+    <!-- Preview layout, for viewing this file on its own. The page doesn't use it. -->
+    <use href="#popout" x="0" y="0" />
+    <use href="#gear" x="24" y="0" />
+    <use href="#sankey" x="0" y="32" />
+    <use href="#boxline" x="64" y="32" />
+    <use href="#right" x="0" y="100" />
+    <use href="#rightarrow" x="16" y="100" />
 </svg>
